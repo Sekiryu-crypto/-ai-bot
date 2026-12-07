@@ -1,0 +1,76 @@
+
+# you need to download offline llm in your system
+#like hugging face model 2.5 3B Q4KM 
+#and start server when you run this file it's #automatically detects your code port 8080
+
+
+import os
+import asyncio
+import requests
+from telethon import TelegramClient, events
+
+# ================== CONFIG ==================
+API_ID =      # <-- replace
+API_HASH = " "     # <-- replace
+SERVER_URL = "http://127.0.0.1:8080/completion"
+SYSTEM_PROMPT = "You are a helpful, respectful and honest assistant."
+# =============================================
+
+def build_prompt(user_text: str) -> str:
+    return (
+        f"<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n"
+        f"<|im_start|>user\n{user_text}<|im_end|>\n"
+        f"<|im_start|>assistant\n"
+    )
+
+def generate_response(prompt: str, max_tokens=512, temperature=0.7) -> str:
+    payload = {
+        "prompt": prompt,
+        "n_predict": max_tokens,
+        "temperature": temperature,
+        "repeat_penalty": 1.1,
+        "stop": ["<|im_end|>", "<|im_start|>"],
+        "cache_prompt": True
+    }
+    try:
+        r = requests.post(SERVER_URL, json=payload, timeout=180)
+        r.raise_for_status()
+        data = r.json()
+        return data.get("content", "").strip() or "🤖 (empty response)"
+    except requests.exceptions.Timeout:
+        return "⏳ Generation took too long."
+    except Exception as e:
+        return f"❌ Error: {e}"
+
+client = TelegramClient('userbot_session', API_ID, API_HASH)
+
+@client.on(events.NewMessage())
+async def handler(event):
+    # 🔒 Only the owner (outgoing messages) can use the bot
+    if not event.out:
+        return
+
+    text = event.message.text
+    if not text or not text.startswith(".ai"):
+        return
+
+    prompt = text[3:].strip()
+    if not prompt:
+        await event.reply("**Usage:** `.ai your question`")
+        return
+
+    status_msg = await event.reply("🧠 Thinking…")
+    try:
+        formatted = build_prompt(prompt)
+        reply = generate_response(formatted)
+        await status_msg.edit(reply)
+    except Exception as e:
+        await status_msg.edit(f"❌ Error: {e}")
+
+async def main():
+    await client.start()
+    print("✅ Qwen userbot is running (owner‑only mode).")
+    await client.run_until_disconnected()
+
+if __name__ == "__main__":
+    asyncio.run(main()) 
